@@ -1,0 +1,510 @@
+# 1. CARGA DE LIBRERÍAS
+
+library(readxl)
+library(ade4)
+library(adegraphics)
+library(factoextra)
+library(FactoMineR)
+library(ggplot2)
+library(sf)
+library(dplyr)
+library(corrplot)
+library(rio)
+library(ggrepel)
+library(gridExtra)
+
+options(warn = -1)
+
+# 2. LECTURA DE BASE DE DATOS Y SHAPEFILE
+m <- read_excel("C:/Users/Edith Medina/Desktop/EDITH/Universidades/UT/Trabajos de Grado/Miguel/AvancesMiguelNov11/BASE_ESPECIFICA.xlsx", sheet = "Base_Statico")
+m$Departamento <- as.factor(m$Departamento)
+m$Anio <- as.numeric(m$Anio)
+m$Anio_fac <- as.factor(m$Anio)
+
+# Cargar Shapefile departamental
+colombia_depto <- readRDS("C:/Users/Edith Medina/Desktop/EDITH/Universidades/UT/Trabajos de Grado/Miguel/AvancesMiguelNov11/gadm36_COL_1_sp.rds")
+dep_sf <- st_as_sf(colombia_depto)
+
+# Definir los dos bloques (Cubos X e Y)
+var_X <- c("FM_HER", "FM_ASE", "POL_HER", "POL_ASE")                      # Fuerza Pública (P = 4)
+var_Y <- c("TERR", "SEC", "AFE_AMB", "CAP_MIN", "INC_ORO", "INC_MERC")   # Criminalidad (Q = 6)
+var_all <- c(var_X, var_Y)
+
+
+# DESCRIPTIVOS - 4 MAPAS DEPARTAMENTALES (2 DE CUBO X Y 2 DE CUBO Y)
+
+m_2017 <- m %>% filter(Anio == 2017)
+depart_2017 <- merge(dep_sf, m_2017, by.x = "NAME_1", by.y = "Departamento")
+
+# Cubo X - Mapa 1: Militares Asesinados (FM_ASE)
+g_map_x1 <- ggplot(depart_2017, aes(fill = FM_ASE)) + 
+  geom_sf(color = "white", size = 0.2) + 
+  scale_fill_gradient(low = "#4bc665", high = "#C41A33", na.value = "gray90") + 
+  labs(title = "Militares Asesinados - FM_ASE (2017)", fill = "Tasa x 100k") +
+  theme_void() + theme(plot.title = element_text(face = "bold", hjust = 0.5))
+
+# Cubo X - Mapa 2: Policías Asesinados (POL_ASE)
+g_map_x2 <- ggplot(depart_2017, aes(fill = POL_ASE)) + 
+  geom_sf(color = "white", size = 0.2) + 
+  scale_fill_gradient(low = "#4bc665", high = "#C41A33", na.value = "gray90") + 
+  labs(title = "Policías Asesinados - POL_ASE (2017)", fill = "Tasa x 100k") +
+  theme_void() + theme(plot.title = element_text(face = "bold", hjust = 0.5))
+
+# Cubo Y - Mapa 1: Terrorismo (TERR)
+g_map_y1 <- ggplot(depart_2017, aes(fill = TERR)) + 
+  geom_sf(color = "white", size = 0.2) + 
+  scale_fill_gradient(low = "#4bc665", high = "#C41A33", na.value = "gray90") + 
+  labs(title = "Terrorismo - TERR (2017)", fill = "Tasa x 100k") +
+  theme_void() + theme(plot.title = element_text(face = "bold", hjust = 0.5))
+
+# Cubo Y - Mapa 2: Afectación al Medio Ambiente (AFE_AMB)
+g_map_y2 <- ggplot(depart_2017, aes(fill = AFE_AMB)) + 
+  geom_sf(color = "white", size = 0.2) + 
+  scale_fill_gradient(low = "#4bc665", high = "#C41A33", na.value = "gray90") + 
+  labs(title = "Afectación al Medio Ambiente - AFE_AMB (2017)", fill = "Tasa x 100k") +
+  theme_void() + theme(plot.title = element_text(face = "bold", hjust = 0.5))
+
+# Imprimir los 4 mapas individuales y en panel 2x2
+print(g_map_x1); print(g_map_x2); print(g_map_y1); print(g_map_y2)
+grid.arrange(g_map_x1, g_map_x2, g_map_y1, g_map_y2, ncol = 2)
+
+# MATRICES DE CORRELACIÓN Y COMPONENTES PRINCIPALES (PCA) PREVIOS
+
+c2 <- cor(m[, var_all], use = "complete.obs")
+corrplot.mixed(c2, lower = "number", upper = "square", tl.col = "black", tl.cex = 0.75,
+               title = "Matriz de Correlación General (2012-2024)", mar = c(0,0,2,0))
+
+# PCA Global, Cubo X y Cubo Y
+PCAA <- PCA(m[, var_all], graph = FALSE)
+print(fviz_pca_biplot(PCAA, axes = c(1, 2), repel = TRUE, label = "var", 
+                      title = "Plano Principal PCA Global (2012-2024)"))
+
+# Matrices Cruzadas en los 4 años clave (2012, 2016, 2017, 2024)
+anios_clave <- c(2012, 2017, 2022, 2024)
+print("MATRIZ DE CORRELACIÓN CRUZADA GLOBAL (2012-2024)")
+print(round(cor(m[, var_X], m[, var_Y]), 3))
+
+for(yr in anios_clave){
+  cat(paste0("Matriz de Correlación Cruzada (X vs Y) - Año ", yr, ""))
+  df_sub <- m %>% filter(Anio == yr)
+  print(round(cor(df_sub[, var_X], df_sub[, var_Y]), 3))
+}
+
+pca_x_res  <- PCA(m[, var_X], graph = FALSE)
+pca_y_res  <- PCA(m[, var_Y], graph = FALSE)
+pca_global <- PCA(m[, var_all], graph = FALSE)
+
+print(fviz_eig(pca_x_res, addlabels = TRUE, barfill = "#2e86c1", barcolor = "#1b4f72",
+               ylim = c(0, 80), title = "Varianza Explicada: PCA Cubo X (Fuerza Pública)"))
+print(fviz_eig(pca_y_res, addlabels = TRUE, barfill = "#cb4335", barcolor = "#78281f",
+               ylim = c(0, 50), title = "Varianza Explicada: PCA Cubo Y (Criminalidad)"))
+print(fviz_eig(pca_global, addlabels = TRUE, barfill = "#28b463", barcolor = "#145a32",
+               ylim = c(0, 50), title = "Varianza Explicada: PCA Global Conjunto (X + Y)"))
+print(fviz_pca_var(pca_global, col.var = "contrib", 
+                   gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"), 
+                   repel = TRUE, title = "Círculo de Correlaciones PCA Global (2012-2024)"))
+
+# Biplot PCA Global
+PCAA <- PCA(m[, var_all], graph = FALSE)
+print(fviz_pca_biplot(PCAA, axes = c(1, 2), repel = TRUE, label = "var", 
+                      title = "Plano Principal PCA Global (2012-2024)"))
+
+# LAS 4 CO-INERCIAS CLAVE Y TABLA DE AUTOVALORES (ESTILO PPTX PROFE)
+
+anios_estudio <- sort(unique(m$Anio))
+coinertia_list <- list()
+tabla_coinercias <- data.frame()
+
+for(yr in anios_estudio){
+  df_sub <- m %>% filter(Anio == yr) %>% arrange(Departamento)
+  
+  # Usamos Abrev (ANT, MET, CAU...) para evitar superposición de nombres largos
+  mat_x <- as.data.frame(df_sub[, var_X])
+  rownames(mat_x) <- df_sub$Abrev
+  
+  mat_y <- as.data.frame(df_sub[, var_Y])
+  rownames(mat_y) <- df_sub$Abrev
+  
+  dudi_x <- dudi.pca(mat_x, scale = TRUE, scannf = FALSE, nf = 2)
+  dudi_y <- dudi.pca(mat_y, scale = TRUE, scannf = FALSE, nf = 2)
+  coin_yr <- coinertia(dudi_x, dudi_y, scannf = FALSE, nf = 2)
+  coinertia_list[[as.character(yr)]] <- coin_yr
+  
+  # Guardar métricas de los 4 años clave 
+  if(yr %in% anios_clave){
+    eig_tot <- sum(coin_yr$eig)
+    tabla_coinercias <- rbind(tabla_coinercias, data.frame(
+      Anio = yr,
+      Autovalor_Eje1 = round(coin_yr$eig[1], 4),
+      Inercia_Eje1_Pct = round((coin_yr$eig[1] / eig_tot) * 100, 2),
+      Autovalor_Eje2 = round(coin_yr$eig[2], 4),
+      Inercia_Eje2_Pct = round((coin_yr$eig[2] / eig_tot) * 100, 2),
+      Coeficiente_RV = round(coin_yr$RV, 4)
+    ))
+  }
+}
+
+cat("TABLA RESUMEN DE LAS 4 CO-INERCIAS CLAVE (PARA TU TESIS)")
+print(tabla_coinercias)
+
+# Gráficas limpias de las 4 Co-Inercias Clave (2012, 2016, 2017, 2024)
+for(yr in as.character(anios_clave)){
+  coin_yr <- coinertia_list[[yr]]
+  
+  # Trayectorias departamentales en el año clave
+  df_match <- data.frame(
+    X1 = coin_yr$mX[, 1], X2 = coin_yr$mX[, 2],
+    Y1 = coin_yr$mY[, 1], Y2 = coin_yr$mY[, 2],
+    Depto = rownames(coin_yr$mX)
+  )
+  
+  g_tray <- ggplot(df_match) +
+    geom_segment(aes(x = X1, y = X2, xend = Y1, yend = Y2),
+                 arrow = arrow(length = unit(0.2, "cm")), color = "gray45", alpha = 0.75, linewidth = 0.65) +
+    geom_point(aes(x = X1, y = X2, color = "Fuerza Pública (X)"), size = 2.6) +
+    geom_point(aes(x = Y1, y = Y2, color = "Criminalidad (Y)"), size = 2.6) +
+    geom_text_repel(aes(x = Y1, y = Y2, label = Depto), size = 3.2, max.overlaps = 32, fontface = "bold") +
+    scale_color_manual(values = c("Fuerza Pública (X)" = "#1f77b4", "Criminalidad (Y)" = "#d62728")) +
+    geom_vline(xintercept = 0, linetype = "dotted", color = "gray50") +
+    geom_hline(yintercept = 0, linetype = "dotted", color = "gray50") +
+    theme_bw(base_size = 11) +
+    labs(title = paste("Co-Inercia Departamental - Año", yr),
+         subtitle = "Origen (Azul): Fuerza Pública → Punta (Rojo): Criminalidad",
+         x = "Eje 1 Co-Inercia", y = "Eje 2 Co-Inercia", color = "Espacio") +
+    theme(plot.title = element_text(face = "bold", hjust = 0.5),
+          plot.subtitle = element_text(hjust = 0.5, size = 9),
+          legend.position = "bottom")
+  
+  # Vectores de variables en dos colores para ese año clave
+  df_vec_yr <- rbind(
+    data.frame(Dim1 = coin_yr$c1[, 1], Dim2 = coin_yr$c1[, 2], Var = rownames(coin_yr$c1), Grupo = "Fuerza Pública (X)"),
+    data.frame(Dim1 = coin_yr$l1[, 1], Dim2 = coin_yr$l1[, 2], Var = rownames(coin_yr$l1), Grupo = "Criminalidad (Y)")
+  )
+  
+  g_vec_yr <- ggplot(df_vec_yr, aes(x = 0, y = 0, xend = Dim1, yend = Dim2, color = Grupo)) +
+    geom_segment(arrow = arrow(length = unit(0.25, "cm")), linewidth = 1) +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "gray60") +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "gray60") +
+    geom_text_repel(aes(x = Dim1, y = Dim2, label = Var, color = Grupo),
+                    fontface = "bold", size = 3.8, show.legend = FALSE) +
+    scale_color_manual(values = c("Fuerza Pública (X)" = "#1f77b4", "Criminalidad (Y)" = "#d62728")) +
+    theme_bw(base_size = 11) +
+    labs(title = paste("Vectores de Covarianza - Año", yr),
+         x = "Eje 1 Co-Inercia", y = "Eje 2 Co-Inercia", color = "Bloque") +
+    theme(plot.title = element_text(face = "bold", hjust = 0.5),
+          legend.position = "bottom")
+  
+  # Muestra lado a lado los vectores y los departamentos de ese año
+  grid.arrange(g_vec_yr, g_tray, ncol = 2)
+}
+
+
+# MODELO STATICO GLOBAL (Thioulouse et al.) Y VISUALIZACIÓN LIMPIA
+
+# Garantizamos que la variable de agrupación sea un factor válido (columna 3 = Anio)
+factor_anio = as.factor(m$Anio)
+
+# Verificación rápida en consola (debe imprimir "factor" y los 13 años)
+print(class(factor_anio))
+print(levels(factor_anio))
+
+# Estandarización y construcción de las dos K-tablas
+pca_within_X = withinpca(data.frame(scale(m[, var_X])), factor_anio, scann = FALSE)
+pca_within_Y = withinpca(data.frame(scale(m[, var_Y])), factor_anio, scann = FALSE)
+
+kta1 = ktab.within(pca_within_X)
+kta2 = ktab.within(pca_within_Y)
+
+# Ejecución de STATICO
+statico1 = statico(kta1, kta2, scan = FALSE)
+
+print("RESUMEN DEL MODELO STATICO GLOBAL")
+summary(statico1)
+
+# GRÁFICA A: INTERESTRUCTURA (Matriz de Correlación Vectorial RV entre Años) 
+cat("MATRIZ DE CORRELACIÓN VECTORIAL (RV) ENTRE LOS 13 AÑOS")
+print(round(statico1$RV, 3))
+
+corrplot.mixed(statico1$RV, lower = "number", upper = "square", 
+               tl.col = "black", tl.cex = 0.75, number.cex = 0.65,
+               title = "Interestructura STATICO: Correlación Vectorial (RV) entre Años",
+               mar = c(0,0,2,0))
+
+# INTERESTRUCTURA (Inercia Explicada por Eje) 
+vector_autovalores = statico1$RV.eig
+df_eig_inter = data.frame(
+  Eje = paste0("Eje ", 1:length(vector_autovalores)),
+  Varianza = vector_autovalores / sum(vector_autovalores) * 100
+)
+
+g_inter_barras = ggplot(df_eig_inter[1:5, ], aes(x = Eje, y = Varianza, fill = Eje)) +
+  geom_bar(stat = "identity", width = 0.55, show.legend = FALSE) +
+  geom_text(aes(label = paste0(round(Varianza, 1), "%")), vjust = -0.4, fontface = "bold", size = 4) +
+  scale_fill_brewer(palette = "Blues", direction = -1) +
+  scale_y_continuous(limits = c(0, max(df_eig_inter$Varianza) * 1.15)) +
+  theme_minimal(base_size = 12) +
+  labs(title = "Interestructura STATICO: Varianza Explicada por Eje",
+       subtitle = "Estabilidad estructural entre los 13 años (2012-2024)",
+       y = "% de Varianza Explicada", x = "") +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 13),
+        plot.subtitle = element_text(hjust = 0.5, size = 10))
+print(g_inter_barras)
+
+# PLANO COMPROMISO DE VARIABLES (Fuerza Pública vs Criminalidad) 
+df_compromiso = rbind(
+  data.frame(Dim1 = statico1$c1[, 1], Dim2 = statico1$c1[, 2], Var = rownames(statico1$c1), Grupo = "Fuerza Pública (X)"),
+  data.frame(Dim1 = statico1$l1[, 1], Dim2 = statico1$l1[, 2], Var = rownames(statico1$l1), Grupo = "Criminalidad (Y)")
+)
+
+g_compromiso = ggplot(df_compromiso, aes(x = 0, y = 0, xend = Dim1, yend = Dim2, color = Grupo)) +
+  geom_segment(arrow = arrow(length = unit(0.3, "cm")), linewidth = 1.1) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_text_repel(aes(x = Dim1, y = Dim2, label = Var, color = Grupo),
+                  fontface = "bold", size = 4.5, box.padding = 0.5, max.overlaps = 15, show.legend = FALSE) +
+  scale_color_manual(values = c("Fuerza Pública (X)" = "#d62728", "Criminalidad (Y)" = "#1f77b4")) +
+  theme_bw(base_size = 13) +
+  theme(legend.position = "none") +
+  labs(title = "Plano Compromiso del STATICO: Covariación entre Indicadores",
+       subtitle = "Estructura estable global (2012-2024)",
+       x = "Dimensión 1",
+       y = "Dimensión 2")
+
+print(g_compromiso)
+
+
+# INTRAESTRUCTURA (Dos figuras finales del PowerPoint: supIX y supIY) 
+
+# Proyección Compromiso según Fuerza Pública (supIX)
+df_supX = data.frame(Dim1 = statico1$supIX[, 1], Dim2 = statico1$supIX[, 2], Depto = m$Departamento) %>%
+  group_by(Depto) %>%
+  summarise(Dim1 = mean(Dim1), Dim2 = mean(Dim2), .groups = "drop")
+
+g_supX = ggplot(df_supX, aes(x = Dim1, y = Dim2, label = Depto)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_point(color = "#1f77b4", size = 2.6, alpha = 0.85) +
+  geom_text_repel(color = "#1b4f72", fontface = "bold", size = 3.5, max.overlaps = 32) +
+  theme_bw(base_size = 12) +
+  labs(title = "(a) Proyección Departamental en Espacio Compromiso - Fuerza Pública",
+       subtitle = "Posición global según indicadores del Cubo X (2012-2024)",
+       x = "Dimensión 1 Compromiso", y = "Dimensión 2 Compromiso") +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 11.5),
+        plot.subtitle = element_text(hjust = 0.5, size = 9.5))
+
+# Proyección Compromiso según Criminalidad (supIY)
+df_supY = data.frame(Dim1 = statico1$supIY[, 1], Dim2 = statico1$supIY[, 2], Depto = m$Departamento) %>%
+  group_by(Depto) %>%
+  summarise(Dim1 = mean(Dim1), Dim2 = mean(Dim2), .groups = "drop")
+
+g_supY = ggplot(df_supY, aes(x = Dim1, y = Dim2, label = Depto)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_point(color = "#d62728", size = 2.6, alpha = 0.85) +
+  geom_text_repel(color = "#78281f", fontface = "bold", size = 3.5, max.overlaps = 32) +
+  theme_bw(base_size = 12) +
+  labs(title = "(b) Proyección Departamental en Espacio Compromiso - Criminalidad",
+       subtitle = "Posición global según indicadores del Cubo Y (2012-2024)",
+       x = "Dimensión 1 Compromiso", y = "Dimensión 2 Compromiso") +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 11.5),
+        plot.subtitle = element_text(hjust = 0.5, size = 9.5))
+
+# Imprimir individuales y juntas lado a lado 
+print(g_supX)
+print(g_supY)
+grid.arrange(g_supX, g_supY, ncol = 2)
+
+# GRÁFICA DE INTERESTRUCTURA (Plano Factorial de los Años: RV.coo)
+
+# Extraer coordenadas de los años y calcular % de inercia de los ejes
+df_interestructura = data.frame(
+  Dim1 = statico1$RV.coo[, 1],
+  Dim2 = statico1$RV.coo[, 2],
+  Anio = rownames(statico1$RV.coo)
+)
+
+pct_eje1 = round(statico1$RV.eig[1] / sum(statico1$RV.eig) * 100, 1)
+pct_eje2 = round(statico1$RV.eig[2] / sum(statico1$RV.eig) * 100, 1)
+
+# Generar gráfica de vectores temporales
+g_interestructura = ggplot(df_interestructura, aes(x = 0, y = 0, xend = Dim1, yend = Dim2)) +
+  geom_segment(arrow = arrow(length = unit(0.25, "cm")), color = "#1f77b4", linewidth = 0.9) +
+  geom_point(aes(x = Dim1, y = Dim2), color = "#1b4f72", size = 2.5) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_text_repel(aes(x = Dim1, y = Dim2, label = Anio),
+                  color = "#1b4f72", fontface = "bold", size = 4, box.padding = 0.4) +
+  theme_bw(base_size = 12) +
+  labs(title = "Interestructura STATICO: Trayectoria y Peso de los Años",
+       subtitle = "Proyección de las tablas anuales en el espacio RV (2012-2024)",
+       x = paste0("Eje 1 (", pct_eje1, "%)"),
+       y = paste0("Eje 2 (", pct_eje2, "%)")) +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5, size = 13),
+        plot.subtitle = element_text(hjust = 0.5, size = 10))
+
+print(g_interestructura)
+
+##############
+
+# COMPLEMENTO 1: PESOS (ALPHA) DE CADA AÑO EN EL COMPROMISO STATICO
+# Los pesos alpha son el primer eje de RV.coo normalizado para que sume 1
+pesos_alpha = abs(statico1$RV.coo[, 1]) / sum(abs(statico1$RV.coo[, 1]))
+
+df_alpha = data.frame(
+  Anio = rownames(statico1$RV),
+  Peso_Alpha = pesos_alpha
+)
+
+g_alpha = ggplot(df_alpha, aes(x = Anio, y = Peso_Alpha)) +
+  geom_bar(stat = "identity", fill = "#2e86c1", width = 0.6) +
+  geom_text(aes(label = round(Peso_Alpha, 3)), vjust = -0.4, size = 3.5, fontface = "bold") +
+  scale_y_continuous(limits = c(0, max(df_alpha$Peso_Alpha) * 1.15)) +
+  theme_bw(base_size = 11) +
+  labs(title = "Pesos (Alpha) de cada Año en el Compromiso STATICO",
+       subtitle = "Contribución relativa de cada tabla anual a la estructura estable (2012-2024)",
+       x = "Año", y = "Peso Relativo (Alpha)") +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5))
+
+print(g_alpha)
+
+
+# COMPLEMENTO 2: BRECHA DEPARTAMENTAL GLOBAL (supIX -> supIY)
+df_brecha = merge(df_supX, df_supY, by = "Depto", suffixes = c("_X", "_Y"))
+
+g_brecha = ggplot(df_brecha) +
+  geom_segment(aes(x = Dim1_X, y = Dim2_X, xend = Dim1_Y, yend = Dim2_Y),
+               arrow = arrow(length = unit(0.2, "cm")), color = "gray45", linewidth = 0.65) +
+  geom_point(aes(x = Dim1_X, y = Dim2_X, color = "Fuerza Pública (X)"), size = 2.5) +
+  geom_point(aes(x = Dim1_Y, y = Dim2_Y, color = "Criminalidad (Y)"), size = 2.5) +
+  geom_text_repel(aes(x = Dim1_Y, y = Dim2_Y, label = Depto), size = 3.2, fontface = "bold", max.overlaps = 32) +
+  scale_color_manual(values = c("Fuerza Pública (X)" = "#1f77b4", "Criminalidad (Y)" = "#d62728")) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray60") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray60") +
+  theme_bw(base_size = 11) +
+  labs(title = "Intraestructura Global: Coincidencia entre Fuerza Pública y Criminalidad",
+       subtitle = "Origen (Azul): Fuerza Pública → Punta (Rojo): Criminalidad (Promedio 2012-2024)",
+       x = "Dimensión 1 Compromiso", y = "Dimensión 2 Compromiso", color = "Espacio") +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5),
+        legend.position = "bottom")
+
+print(g_brecha)
+
+
+####### Trayectorias de algunos departamentos 
+
+# 1. Construir tablas completas (32 deptos x 13 años = 416 filas)
+df_tray_X = data.frame(
+  Depto = as.character(m$Departamento),
+  Anio = as.numeric(m$Anio),
+  Dim1 = statico1$supIX[, 1],
+  Dim2 = statico1$supIX[, 2]
+) %>% arrange(Depto, Anio)
+
+df_tray_Y = data.frame(
+  Depto = as.character(m$Departamento),
+  Anio = as.numeric(m$Anio),
+  Dim1 = statico1$supIY[, 1],
+  Dim2 = statico1$supIY[, 2]
+) %>% arrange(Depto, Anio)
+
+# 2. Calcular variabilidad total por departamento
+var_X_deptos = df_tray_X %>%
+  group_by(Depto) %>%
+  summarise(Variabilidad = var(Dim1) + var(Dim2), .groups = "drop") %>%
+  arrange(Variabilidad)
+
+var_Y_deptos = df_tray_Y %>%
+  group_by(Depto) %>%
+  summarise(Variabilidad = var(Dim1) + var(Dim2), .groups = "drop") %>%
+  arrange(Variabilidad)
+
+# 3. Selección de departamentos:
+# En Cubo X fijamos a Tolima como estable + los 2 más variables
+depto_estable_X = "Tolima"
+vars_X_top2 = tail(var_X_deptos$Depto[var_X_deptos$Depto != depto_estable_X], 2)
+sel_X = c(depto_estable_X, vars_X_top2)
+
+# En Cubo Y mantenemos 1 más estable + 2 más variables automáticamente
+depto_estable_Y = head(var_Y_deptos$Depto, 1)
+vars_Y_top2 = tail(var_Y_deptos$Depto, 2)
+sel_Y = c(depto_estable_Y, vars_Y_top2)
+
+df_plot_X = df_tray_X %>%
+  filter(Depto %in% sel_X) %>%
+  mutate(Tipo = ifelse(Depto == depto_estable_X, "Estable (1)", "Variable (2)"))
+
+df_plot_Y = df_tray_Y %>%
+  filter(Depto %in% sel_Y) %>%
+  mutate(Tipo = ifelse(Depto == depto_estable_Y, "Estable (1)", "Variable (2)"))
+
+# 4. Gráfica A: Trayectorias en Fuerza Pública (Cubo X) incluyendo Tolima
+g_tray_supX = ggplot(df_plot_X, aes(x = Dim1, y = Dim2, group = Depto, color = Depto)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray65") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray65") +
+  geom_path(aes(linetype = Tipo), arrow = arrow(length = unit(0.18, "cm"), type = "closed"), linewidth = 0.85) +
+  geom_point(size = 2.2) +
+  geom_text_repel(aes(label = Anio), size = 3.1, fontface = "bold",
+                  box.padding = 0.35, point.padding = 0.2, max.overlaps = 40, show.legend = FALSE) +
+  theme_bw(base_size = 11) +
+  labs(title = "Trayectorias Anuales (2012-2024) - Fuerza Pública (X)",
+       subtitle = "Comparación: 2 departamentos variables vs. Tolima (estable)",
+       x = "Dimensión 1 Compromiso", y = "Dimensión 2 Compromiso",
+       color = "Departamento", linetype = "Trayectoria") +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5),
+        legend.position = "bottom")
+
+# 5. Gráfica B: Trayectorias en Criminalidad (Cubo Y)
+g_tray_supY = ggplot(df_plot_Y, aes(x = Dim1, y = Dim2, group = Depto, color = Depto)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray65") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray65") +
+  geom_path(aes(linetype = Tipo), arrow = arrow(length = unit(0.18, "cm"), type = "closed"), linewidth = 0.85) +
+  geom_point(size = 2.2) +
+  geom_text_repel(aes(label = Anio), size = 3.1, fontface = "bold",
+                  box.padding = 0.35, point.padding = 0.2, max.overlaps = 40, show.legend = FALSE) +
+  theme_bw(base_size = 11) +
+  labs(title = "Trayectorias Anuales (2012-2024) - Criminalidad (Y)",
+       subtitle = "Comparación: 2 departamentos variables vs. 1 departamento estable",
+       x = "Dimensión 1 Compromiso", y = "Dimensión 2 Compromiso",
+       color = "Departamento", linetype = "Trayectoria") +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5),
+        legend.position = "bottom")
+
+print(g_tray_supX)
+print(g_tray_supY)
+
+##### Tabla
+
+# TABLA 1: RESUMEN DE EJES (INTERESTRUCTURA Y COMPROMISO)
+eig_inter = statico1$RV.eig[1:2]
+pct_inter = (eig_inter / sum(statico1$RV.eig)) * 100
+
+eig_comp = statico1$eig[1:2]
+pct_comp = (eig_comp / sum(statico1$eig)) * 100
+
+tabla_resumen_statico = data.frame(
+  Etapa = c("Interestructura (Estabilidad)", "Interestructura (Estabilidad)",
+            "Compromiso (Covariación X-Y)", "Compromiso (Covariación X-Y)"),
+  Eje = c("Eje 1", "Eje 2", "Dimensión 1", "Dimensión 2"),
+  Autovalor = round(c(eig_inter, eig_comp), 4),
+  Inercia_Pct = round(c(pct_inter, pct_comp), 2),
+  Acumulado_Pct = round(c(cumsum(pct_inter), cumsum(pct_comp)), 2)
+)
+
+print(tabla_resumen_statico, row.names = FALSE)
+
+# TABLA 2: CONTRIBUCIÓN Y CALIDAD POR AÑO (2012-2024)
+pesos_alpha = abs(statico1$RV.coo[, 1]) / sum(abs(statico1$RV.coo[, 1]))
+cos2_anios = (statico1$RV.coo[, 1]^2) / rowSums(statico1$RV.coo^2)
+
+tabla_anios_statico = data.frame(
+  Anio = rownames(statico1$RV),
+  Peso_Alpha = round(pesos_alpha, 4),
+  Calidad_Cos2 = round(cos2_anios, 4),
+  RV_Promedio = round(rowMeans(statico1$RV), 4)
+)
+
+print(tabla_anios_statico, row.names = FALSE)
